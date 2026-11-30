@@ -1,0 +1,53 @@
+name: CI
+
+# The cxx-qt test build on FreeBSD 15.1, against the Qt of each package
+# branch (KDE-only installations use quarterly, the live image and the rest
+# latest): it must build, and --self-test must pass off screen.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  freebsd:
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [quarterly, latest]
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: ${{ matrix.branch }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and self-test on FreeBSD 15.1 (${{ matrix.branch }})
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          mem: 8192
+          envs: "BRANCH"
+          prepare: |
+            mkdir -p /usr/local/etc/pkg/repos
+            printf 'FreeBSD: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/%s" }\n' "$BRANCH" > /usr/local/etc/pkg/repos/FreeBSD.conf
+            env ASSUME_ALWAYS_YES=yes pkg bootstrap -f > /dev/null
+            pkg update -f
+            pkg install -y rust qt6-base qt6-declarative pkgconf
+          run: |
+            set -eu
+            pkg query '%n %v' rust qt6-base qt6-declarative
+            QMAKE=$(ls /usr/local/lib/qt6/bin/qmake /usr/local/bin/qmake6 2> /dev/null | head -1)
+            echo "QMAKE=$QMAKE ($($QMAKE -query QT_VERSION))"
+            export QMAKE
+            cargo build --release
+            ls -l target/release/lunabsd-hello
+            rc=0
+            QT_QPA_PLATFORM=offscreen timeout 120 target/release/lunabsd-hello --self-test > selftest.log 2>&1 || rc=$?
+            cat selftest.log
+            echo "exit $rc"
+            [ "$rc" -eq 0 ]
+            grep -q 'SELF-TEST OK' selftest.log
+            if grep -E 'TypeError|ReferenceError|is not a function|undefined|qml: FAIL|failed to load|module .* is not installed' selftest.log; then exit 1; fi

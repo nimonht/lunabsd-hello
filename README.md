@@ -1,0 +1,25 @@
+# lunabsd-hello
+
+LunaBSD Hello: the welcome app of installed LunaBSD systems (as Linux
+Hello is Linux's): what LunaBSD is and where its guide is, updating the
+system, the package installer, a hardware report, Secure Boot, and the
+settings LunaBSD manages. Rust, with Qt 6 and QML through
+[cxx-qt](https://github.com/KDAB/cxx-qt); root actions only through a small
+helper with fixed verbs, started by pkexec (one polkit action per verb).
+The plan: [lunabsd-setup's docs/RESTRUCTURE.md](https://github.com/nimonht/lunabsd-setup/blob/main/docs/RESTRUCTURE.md).
+
+**Status: the cxx-qt test build.** cxx-qt has not been tested on FreeBSD by
+its authors, so this first checks that it builds there and that QML gets
+everything from Rust that the app will rely on: values from methods
+(including in a binding that must follow its input), properties and signals
+with arguments, each 100 times. FreeBSD's PyQt6 6.11.0 package loses every
+value a slot returns (see lunabsd-installer), which is the kind of failure
+this catches. CI builds it in FreeBSD 15.1 against the Qt of both package
+branches and runs:
+
+```sh
+QT_QPA_PLATFORM=offscreen target/release/lunabsd-hello --self-test
+```
+
+Build (FreeBSD 15): `pkg install rust qt6-base qt6-declarative pkgconf`, then
+`QMAKE=/usr/local/lib/qt6/bin/qmake cargo build --release`.

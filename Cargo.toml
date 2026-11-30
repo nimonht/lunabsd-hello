@@ -1,0 +1,19 @@
+[package]
+name = "lunabsd-hello"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "BSD-2-Clause"
+description = "LunaBSD's welcome app (Qt 6 and QML through cxx-qt)"
+repository = "https://github.com/nimonht/lunabsd-hello"
+
+[dependencies]
+cxx = "1.0"
+cxx-qt = "0.10"
+cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+
+[build-dependencies]
+cxx-qt-build = "0.10"
+
+[profile.release]
+strip = true
