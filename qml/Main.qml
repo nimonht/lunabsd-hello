@@ -52,136 +52,136 @@ ApplicationWindow {
         anchors.fill: parent
         color: app.cBg
 
-    RowLayout {
-        anchors.fill: parent
-        spacing: 0
-
-        Rectangle {
-            Layout.fillHeight: true
-            Layout.preferredWidth: 250
-            color: app.cInk
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 26
-                spacing: 4
-
-                Label {
-                    text: hello.distroName
-                    color: app.cPaper
-                    font.pixelSize: 28
-                    font.weight: Font.Light
-                    font.letterSpacing: 5
-                    font.capitalization: Font.AllUppercase
-                }
-                Label {
-                    text: "Hello"
-                    color: app.cWeak
-                    font.family: app.fMono
-                    font.pixelSize: 12
-                    font.letterSpacing: 2
-                    Layout.bottomMargin: 30
-                }
-                Repeater {
-                    model: app.pages
-                    delegate: NavItem {
-                        required property int index
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: modelData
-                        number: index + 1
-                        current: app.page === index
-                        onClicked: app.page = index
-                    }
-                }
-                Item { Layout.fillHeight: true }
-                NavItem {
-                    Layout.fillWidth: true
-                    check: true
-                    current: hello.autostart
-                    text: "Show at start"
-                    onClicked: hello.setShowAtStart(!hello.autostart)
-                }
-                Label {
-                    Layout.topMargin: 14
-                    text: hello.distroName + " " + hello.version
-                          + (hello.codename !== "" ? " · " + hello.codename : "")
-                    color: app.cWeak
-                    font.family: app.fMono
-                    font.pixelSize: 11
-                }
-                Label {
-                    visible: hello.freebsdVersion !== ""
-                    text: "FreeBSD " + hello.freebsdVersion
-                    color: app.cWeak
-                    font.family: app.fMono
-                    font.pixelSize: 11
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+        RowLayout {
+            anchors.fill: parent
             spacing: 0
 
-            StackLayout {
-                Layout.fillWidth: true
+            Rectangle {
                 Layout.fillHeight: true
-                Layout.margins: 44
-                currentIndex: app.page
-                WelcomePage {}
-                StartPage {}
-                SettingsPage {}
-                MaintenancePage {}
+                Layout.preferredWidth: 250
+                color: app.cInk
+
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: 26
+                    spacing: 4
+
+                    Label {
+                        text: hello.distroName
+                        color: app.cPaper
+                        font.pixelSize: 28
+                        font.weight: Font.Light
+                        font.letterSpacing: 5
+                        font.capitalization: Font.AllUppercase
+                    }
+                    Label {
+                        text: "Hello"
+                        color: app.cWeak
+                        font.family: app.fMono
+                        font.pixelSize: 12
+                        font.letterSpacing: 2
+                        Layout.bottomMargin: 30
+                    }
+                    Repeater {
+                        model: app.pages
+                        delegate: NavItem {
+                            required property int index
+                            required property string modelData
+                            Layout.fillWidth: true
+                            text: modelData
+                            number: index + 1
+                            current: app.page === index
+                            onClicked: app.page = index
+                        }
+                    }
+                    Item { Layout.fillHeight: true }
+                    NavItem {
+                        Layout.fillWidth: true
+                        check: true
+                        current: hello.autostart
+                        text: "Show at start"
+                        onClicked: hello.setShowAtStart(!hello.autostart)
+                    }
+                    Label {
+                        Layout.topMargin: 14
+                        text: hello.distroName + " " + hello.version
+                              + (hello.codename !== "" ? " · " + hello.codename : "")
+                        color: app.cWeak
+                        font.family: app.fMono
+                        font.pixelSize: 11
+                    }
+                    Label {
+                        visible: hello.freebsdVersion !== ""
+                        text: "FreeBSD " + hello.freebsdVersion
+                        color: app.cWeak
+                        font.family: app.fMono
+                        font.pixelSize: 11
+                    }
+                }
             }
 
-            // what runs now (ink, with progress), or how the last action went
-            Rectangle {
+            ColumnLayout {
                 Layout.fillWidth: true
-                implicitHeight: 52
-                visible: hello.busy || app.notice !== ""
-                color: hello.busy ? app.cInk : (app.noticeBad ? app.cSignal : app.cPaper)
+                Layout.fillHeight: true
+                spacing: 0
 
+                StackLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.margins: 44
+                    currentIndex: app.page
+                    WelcomePage {}
+                    StartPage {}
+                    SettingsPage {}
+                    MaintenancePage {}
+                }
+
+                // what runs now (ink, with progress), or how the last action went
                 Rectangle {
-                    visible: hello.busy
-                    anchors.bottom: parent.bottom
-                    height: 3
-                    color: app.cPaper
-                    width: hello.progress >= 0 ? parent.width * hello.progress : parent.width * 0.25
-                    x: hello.progress >= 0 ? 0 : sweep.pos
-                    Behavior on width { NumberAnimation { duration: 150 } }
-                }
-                Item {
-                    id: sweep
-                    property real pos: 0
-                    NumberAnimation on pos {
-                        running: hello.busy && hello.progress < 0
-                        loops: Animation.Infinite
-                        from: 0
-                        to: (app.width - 250) * 0.75
-                        duration: 1400
+                    Layout.fillWidth: true
+                    implicitHeight: 52
+                    visible: hello.busy || app.notice !== ""
+                    color: hello.busy ? app.cInk : (app.noticeBad ? app.cSignal : app.cPaper)
+
+                    Rectangle {
+                        visible: hello.busy
+                        anchors.bottom: parent.bottom
+                        height: 3
+                        color: app.cPaper
+                        width: hello.progress >= 0 ? parent.width * hello.progress : parent.width * 0.25
+                        x: hello.progress >= 0 ? 0 : sweep.pos
+                        Behavior on width { NumberAnimation { duration: 150 } }
                     }
-                }
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 44
-                    anchors.rightMargin: 20
-                    Label {
-                        Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: hello.busy ? hello.status : app.notice
-                        color: hello.busy || app.noticeBad ? app.cPaper : app.cInk
+                    Item {
+                        id: sweep
+                        property real pos: 0
+                        NumberAnimation on pos {
+                            running: hello.busy && hello.progress < 0
+                            loops: Animation.Infinite
+                            from: 0
+                            to: (app.width - 250) * 0.75
+                            duration: 1400
+                        }
                     }
-                    LButton {
-                        visible: !hello.busy
-                        text: "OK"
-                        onClicked: app.notice = ""
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 44
+                        anchors.rightMargin: 20
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: hello.busy ? hello.status : app.notice
+                            color: hello.busy || app.noticeBad ? app.cPaper : app.cInk
+                        }
+                        LButton {
+                            visible: !hello.busy
+                            text: "OK"
+                            onClicked: app.notice = ""
+                        }
                     }
                 }
             }
         }
-    }
 
     }
 
