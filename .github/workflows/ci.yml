@@ -54,3 +54,18 @@ jobs:
             [ "$rc" -eq 0 ]
             grep -q 'SELF-TEST OK' selftest.log
             if grep -E 'TypeError|ReferenceError|is not a function|undefined|qml: FAIL|failed to load|module .* is not installed' selftest.log; then exit 1; fi
+
+  pkexec:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: pkexec gives each verb its own polkit action (FreeBSD 15.1)
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          prepare: |
+            env ASSUME_ALWAYS_YES=yes pkg bootstrap -f > /dev/null
+            pkg install -y polkit dbus
+          run: sh tests/pkexec-test.sh
