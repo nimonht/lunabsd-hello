@@ -43,6 +43,8 @@ jobs:
             QMAKE=$(ls /usr/local/lib/qt6/bin/qmake /usr/local/bin/qmake6 2> /dev/null | head -1)
             echo "QMAKE=$QMAKE ($($QMAKE -query QT_VERSION))"
             export QMAKE
+            ls -l /usr/local/lib/libGLX.so /usr/local/lib/libOpenGL.so || true
+            grep -h 'QMAKE_PRL_LIBS' "$($QMAKE -query QT_INSTALL_LIBS)/libQt6Gui.prl" || true
             cargo build --release
             ls -l target/release/lunabsd-hello
             rc=0
