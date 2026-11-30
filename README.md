@@ -8,7 +8,19 @@ settings LunaBSD manages. Rust, with Qt 6 and QML through
 helper with fixed verbs, started by pkexec (one polkit action per verb).
 The plan: [lunabsd-setup's docs/RESTRUCTURE.md](https://github.com/nimonht/lunabsd-setup/blob/main/docs/RESTRUCTURE.md).
 
-**Status: the cxx-qt test build.** cxx-qt has not been tested on FreeBSD by
+**Status: the first pages.** Welcome (the guide, problem reports, the
+website), Get started (update the system, the package installer), Settings
+(firewall, remote login, printing, finding devices, the clock: read without
+root, switched through the helper) and Maintenance (remove software nothing
+needs, empty the download cache), in the installer's look. Every action is
+`pkexec /usr/local/libexec/lunabsd-helper VERB` (lunabsd-setup's
+`files/helper/`), on a thread, with pkg's progress events as the progress
+bar. CI builds it on FreeBSD 15.1 (both package branches), runs the
+self-test and the unit tests, and saves a picture of every page
+(`--screenshots DIR`, the artifact `hello-pages-*`). Not yet: the package
+(lunabsd-pkg), a run on a real desktop with the password window.
+
+**The cxx-qt test build** came first: cxx-qt has not been tested on FreeBSD by
 its authors, so this first checks that it builds there and that QML gets
 everything from Rust that the app will rely on: values from methods
 (including in a binding that must follow its input), properties and signals

@@ -8,5 +8,11 @@ CI's FreeBSD VM, the dev VM, real hardware).
 - Installed systems only (never on the live image). Rust + cxx-qt + QML.
 - Root work only through the helper with fixed verbs, started by pkexec,
   one polkit action per verb; never a root shell, never `pkexec sh -c`.
-- Right now this is the cxx-qt test build: `--self-test` must pass in CI
-  (FreeBSD 15.1, quarterly and latest) before the app is written on it.
+- `--self-test` (cxx-qt basics and the backend, from QML) and
+  `--screenshots DIR` (every page) must pass in CI on FreeBSD 15.1, quarterly
+  and latest; look at the pictures (artifact `hello-pages-*`) after UI changes.
+- The QML components (LButton, Panel, PageHeader, MenuRow) are copies of
+  lunabsd-installer's and read their colours and fonts from `app`: keep the
+  look the same as the installer's.
+- cxx-qt: a second `extern "RustQt"` block must name the type (`self: &Hello`);
+  FreeBSD needs `/usr/local/lib` as a link path (build.rs).
