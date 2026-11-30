@@ -27,5 +27,14 @@ the Qt that has the PyQt6 problem. One FreeBSD workaround, in `build.rs`: Qt's
 `.prl` files name `-L"/usr/local/lib"` with the quotes, which cxx-qt passes
 on as they are, so the linker gets `/usr/local/lib` from us.
 
+The root helper's design rests on pkexec choosing a polkit action by the
+helper's path *and its first argument* (`org.freedesktop.policykit.exec.path`
+and `.argv1`), so that allowing one verb allows nothing else.
+`tests/pkexec-test.sh` checks it in CI: on FreeBSD 15.1 with polkit 128 the
+allowed verb runs as root, a refused one is "Not authorized", and a verb with
+no action of its own falls back to pkexec's default (an administrator's
+password). Whether KDE's or Hyprland's password window appears is something
+only a real desktop shows.
+
 Build (FreeBSD 15): `pkg install rust qt6-base qt6-declarative pkgconf`, then
 `QMAKE=/usr/local/lib/qt6/bin/qmake cargo build --release`.
