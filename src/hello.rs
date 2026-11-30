@@ -33,37 +33,37 @@ pub mod qobject {
     extern "RustQt" {
         /// Whether rc.conf switches the service on (read as the user: sysrc -n).
         #[qinvokable]
-        fn service_enabled(&self, name: &QString) -> bool;
+        fn service_enabled(self: &Hello, name: &QString) -> bool;
 
         /// The helper is installed (it comes with the lunabsd-helper package).
         #[qinvokable]
-        fn helper_available(&self) -> bool;
+        fn helper_available(self: &Hello) -> bool;
 
         /// The package installer is installed.
         #[qinvokable]
-        fn package_installer_available(&self) -> bool;
+        fn package_installer_available(self: &Hello) -> bool;
 
         #[qinvokable]
-        fn open_package_installer(&self) -> bool;
+        fn open_package_installer(self: &Hello) -> bool;
 
         /// Actions (through pkexec and the helper); actionFinished says how it went.
         #[qinvokable]
-        fn set_service(self: Pin<&mut Self>, name: &QString, on: bool);
+        fn set_service(self: Pin<&mut Hello>, name: &QString, on: bool);
 
         #[qinvokable]
-        fn upgrade(self: Pin<&mut Self>);
+        fn upgrade(self: Pin<&mut Hello>);
 
         #[qinvokable]
-        fn autoremove(self: Pin<&mut Self>);
+        fn autoremove(self: Pin<&mut Hello>);
 
         #[qinvokable]
-        fn clean(self: Pin<&mut Self>);
+        fn clean(self: Pin<&mut Hello>);
 
         #[qinvokable]
-        fn set_show_at_start(self: Pin<&mut Self>, on: bool) -> bool;
+        fn set_show_at_start(self: Pin<&mut Hello>, on: bool) -> bool;
 
         #[qsignal]
-        fn action_finished(self: Pin<&mut Self>, code: i32, message: QString);
+        fn action_finished(self: Pin<&mut Hello>, code: i32, message: QString);
     }
 
     impl cxx_qt::Threading for Hello {}
