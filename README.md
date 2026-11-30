@@ -21,5 +21,11 @@ branches and runs:
 QT_QPA_PLATFORM=offscreen target/release/lunabsd-hello --self-test
 ```
 
+Result (2026-11-30, CI): builds and passes all 600 checks on FreeBSD 15.1 with
+Rust 1.98.1 + Qt 6.11.2 (quarterly) and Rust 1.99.1 + Qt 6.11.3 (latest),
+the Qt that has the PyQt6 problem. One FreeBSD workaround, in `build.rs`: Qt's
+`.prl` files name `-L"/usr/local/lib"` with the quotes, which cxx-qt passes
+on as they are, so the linker gets `/usr/local/lib` from us.
+
 Build (FreeBSD 15): `pkg install rust qt6-base qt6-declarative pkgconf`, then
 `QMAKE=/usr/local/lib/qt6/bin/qmake cargo build --release`.
