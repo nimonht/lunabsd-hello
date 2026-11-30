@@ -54,6 +54,23 @@ jobs:
             [ "$rc" -eq 0 ]
             grep -q 'SELF-TEST OK' selftest.log
             if grep -E 'TypeError|ReferenceError|is not a function|undefined|qml: FAIL|failed to load|module .* is not installed' selftest.log; then exit 1; fi
+            cargo test --release
+            # every page, off screen: pictures to look at, and no QML problem on the way
+            mkdir -p shots/$BRANCH
+            rc=0
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/release/lunabsd-hello --screenshots shots/$BRANCH > shots.log 2>&1 || rc=$?
+            cat shots.log
+            echo "screenshots: exit $rc, $(ls shots/$BRANCH | wc -l | tr -d ' ') pictures"
+            [ "$rc" -eq 0 ] && [ "$(ls shots/$BRANCH | wc -l | tr -d ' ')" -eq 4 ]
+            if grep -E 'TypeError|ReferenceError|is not a function|Unable to assign|failed to load|module .* is not installed|Cannot|not defined' shots.log; then exit 1; fi
+
+      - name: The pages, as pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hello-pages-${{ matrix.branch }}
+          path: shots/
+          if-no-files-found: ignore
 
   pkexec:
     runs-on: ubuntu-latest

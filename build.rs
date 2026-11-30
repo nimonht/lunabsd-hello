@@ -9,7 +9,23 @@ fn main() {
         let base = std::env::var("LOCALBASE").unwrap_or_else(|_| "/usr/local".into());
         println!("cargo:rustc-link-search=native={base}/lib");
     }
-    CxxQtBuilder::new_qml_module(QmlModule::new("com.lunabsd.hello").qml_file("qml/main.qml"))
-        .files(["src/probe.rs"])
+    let mut module = QmlModule::new("com.lunabsd.hello");
+    for qml in [
+        "qml/Main.qml",
+        "qml/SelfTest.qml",
+        "qml/NavItem.qml",
+        "qml/WelcomePage.qml",
+        "qml/StartPage.qml",
+        "qml/SettingsPage.qml",
+        "qml/MaintenancePage.qml",
+        "qml/LButton.qml",
+        "qml/Panel.qml",
+        "qml/PageHeader.qml",
+        "qml/MenuRow.qml",
+    ] {
+        module = module.qml_file(qml);
+    }
+    CxxQtBuilder::new_qml_module(module)
+        .files(["src/probe.rs", "src/hello.rs"])
         .build();
 }

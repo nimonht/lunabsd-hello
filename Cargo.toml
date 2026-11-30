@@ -11,6 +11,7 @@ repository = "https://github.com/nimonht/lunabsd-hello"
 cxx = "1.0"
 cxx-qt = "0.10"
 cxx-qt-lib = { version = "0.10", features = ["qt_full"] }
+serde_json = "1"
 
 [build-dependencies]
 cxx-qt-build = "0.10"

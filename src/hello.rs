@@ -1,0 +1,369 @@
+//! LunaBSD Hello's backend: the facts the pages show, and the actions,
+//! which run as root only through `pkexec /usr/local/libexec/lunabsd-helper
+//! VERB ...` (one polkit action per verb). The helper prints pkg's progress
+//! events ("event {json}") and a last line "done CODE"; they become the
+//! `status` and `progress` properties and the `actionFinished` signal.
+
+#[cxx_qt::bridge]
+pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        #[qproperty(QString, distro_name, cxx_name = "distroName")]
+        #[qproperty(QString, version)]
+        #[qproperty(QString, codename)]
+        #[qproperty(QString, freebsd_version, cxx_name = "freebsdVersion")]
+        #[qproperty(QString, site_url, cxx_name = "siteUrl")]
+        #[qproperty(QString, docs_url, cxx_name = "docsUrl")]
+        #[qproperty(QString, bug_url, cxx_name = "bugUrl")]
+        #[qproperty(bool, busy)]
+        #[qproperty(QString, status)]
+        #[qproperty(f64, progress)]
+        #[qproperty(bool, autostart)]
+        #[qproperty(QString, shots)]
+        type Hello = super::HelloRust;
+    }
+
+    #[auto_cxx_name]
+    extern "RustQt" {
+        /// Whether rc.conf switches the service on (read as the user: sysrc -n).
+        #[qinvokable]
+        fn service_enabled(&self, name: &QString) -> bool;
+
+        /// The helper is installed (it comes with the lunabsd-helper package).
+        #[qinvokable]
+        fn helper_available(&self) -> bool;
+
+        /// The package installer is installed.
+        #[qinvokable]
+        fn package_installer_available(&self) -> bool;
+
+        #[qinvokable]
+        fn open_package_installer(&self) -> bool;
+
+        /// Actions (through pkexec and the helper); actionFinished says how it went.
+        #[qinvokable]
+        fn set_service(self: Pin<&mut Self>, name: &QString, on: bool);
+
+        #[qinvokable]
+        fn upgrade(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn autoremove(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn clean(self: Pin<&mut Self>);
+
+        #[qinvokable]
+        fn set_show_at_start(self: Pin<&mut Self>, on: bool) -> bool;
+
+        #[qsignal]
+        fn action_finished(self: Pin<&mut Self>, code: i32, message: QString);
+    }
+
+    impl cxx_qt::Threading for Hello {}
+}
+
+use core::pin::Pin;
+use cxx_qt::Threading;
+use cxx_qt_lib::QString;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+const TREE: &str = "/usr/local/share/freebsd-setup";
+const HELPER: &str = "/usr/local/libexec/lunabsd-helper";
+const PKEXEC: &str = "/usr/local/bin/pkexec";
+const PACKAGE_INSTALLER: &str = "/usr/local/bin/lunabsd-packageinstaller";
+/// The services the helper may switch (its SERVICES).
+const SERVICES: [&str; 5] = ["pf", "sshd", "cupsd", "avahi_daemon", "ntpd"];
+
+pub struct HelloRust {
+    distro_name: QString,
+    version: QString,
+    codename: QString,
+    freebsd_version: QString,
+    site_url: QString,
+    docs_url: QString,
+    bug_url: QString,
+    busy: bool,
+    status: QString,
+    progress: f64,
+    autostart: bool,
+    shots: QString,
+}
+
+/// KEY="value" lines of distro.conf (plain sh, read as text: never run).
+fn distro_conf() -> HashMap<String, String> {
+    let mut m = HashMap::new();
+    if let Ok(text) = std::fs::read_to_string(format!("{TREE}/distro.conf")) {
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let v = v.trim();
+                if let Some(rest) = v.strip_prefix('"') {
+                    if let Some(end) = rest.find('"') {
+                        m.insert(k.trim().to_string(), rest[..end].to_string());
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+fn autostart_file() -> Option<PathBuf> {
+    let base = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(d) if !d.is_empty() => PathBuf::from(d),
+        _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+    };
+    Some(base.join("autostart").join("lunabsd-hello.desktop"))
+}
+
+fn arg_after(flag: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1).cloned())
+}
+
+impl Default for HelloRust {
+    fn default() -> Self {
+        let d = distro_conf();
+        let get = |k: &str, dflt: &str| QString::from(d.get(k).map(String::as_str).unwrap_or(dflt));
+        let fbsd = Command::new("freebsd-version")
+            .arg("-u")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        Self {
+            distro_name: get("DISTRO_NAME", "LunaBSD"),
+            version: get("DISTRO_VERSION", ""),
+            codename: get("DISTRO_CODENAME", ""),
+            freebsd_version: QString::from(fbsd.as_str()),
+            site_url: get("DISTRO_URL", "https://nimonht.github.io/LunaBSD/"),
+            docs_url: get("DISTRO_DOCS_URL", "https://nimonht.github.io/LunaBSD/guide/"),
+            bug_url: get("DISTRO_BUG_URL", "https://github.com/nimonht/LunaBSD/issues"),
+            busy: false,
+            status: QString::from(""),
+            progress: -1.0,
+            autostart: autostart_file().map(|p| p.exists()).unwrap_or(false),
+            shots: QString::from(arg_after("--screenshots").unwrap_or_default().as_str()),
+        }
+    }
+}
+
+/// What one of pkg's events says, for people: (status, progress 0..1 or None)
+fn describe(event: &serde_json::Value) -> (Option<String>, Option<f64>) {
+    let kind = event.get("type").and_then(|t| t.as_str()).unwrap_or("");
+    let data = event.get("data");
+    let field = |k: &str| data.and_then(|d| d.get(k)).and_then(|v| v.as_str()).map(String::from);
+    let num = |k: &str| data.and_then(|d| d.get(k)).and_then(|v| v.as_f64());
+    match kind {
+        "INFO_FETCH_BEGIN" => {
+            let name = field("url")
+                .map(|u| u.rsplit('/').next().unwrap_or("").split('~').next().unwrap_or("").to_string())
+                .unwrap_or_default();
+            (Some(format!("Downloading {}", name.trim_end_matches(".pkg"))), Some(0.0))
+        }
+        "INFO_INSTALL_BEGIN" => (field("pkgname").map(|n| format!("Installing {n}")), None),
+        "INFO_UPGRADE_BEGIN" => (field("pkgname").map(|n| format!("Updating {n}")), None),
+        "INFO_DEINSTALL_BEGIN" => (field("pkgname").map(|n| format!("Removing {n}")), None),
+        "INFO_INTEGRITYCHECK_BEGIN" => (Some("Checking the packages".into()), None),
+        "INFO_PROGRESS_TICK" => match (num("current"), num("total")) {
+            (Some(c), Some(t)) if t > 0.0 => (None, Some((c / t).clamp(0.0, 1.0))),
+            _ => (None, None),
+        },
+        _ => (None, None),
+    }
+}
+
+/// pkexec's own exit codes, and the helper's, as a sentence
+fn explain(code: i32, stderr_tail: &str) -> String {
+    match code {
+        0 => "Done.".into(),
+        126 => "Cancelled: the password was not given.".into(),
+        127 => "Not allowed: this needs an administrator's password (an account in the wheel group).".into(),
+        _ if stderr_tail.is_empty() => format!("It did not work (error {code})."),
+        _ => format!("It did not work (error {code}): {stderr_tail}"),
+    }
+}
+
+impl qobject::Hello {
+    pub fn service_enabled(&self, name: &QString) -> bool {
+        let name = name.to_string();
+        if !SERVICES.contains(&name.as_str()) {
+            return false;
+        }
+        Command::new("sysrc")
+            .args(["-n", "-i", &format!("{name}_enable")])
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "yes" | "true" | "on" | "1"))
+            .unwrap_or(false)
+    }
+
+    pub fn helper_available(&self) -> bool {
+        std::path::Path::new(HELPER).exists() && std::path::Path::new(PKEXEC).exists()
+    }
+
+    pub fn package_installer_available(&self) -> bool {
+        std::path::Path::new(PACKAGE_INSTALLER).exists()
+    }
+
+    pub fn open_package_installer(&self) -> bool {
+        Command::new(PACKAGE_INSTALLER).stdin(Stdio::null()).spawn().is_ok()
+    }
+
+    pub fn set_service(self: Pin<&mut Self>, name: &QString, on: bool) {
+        let name = name.to_string();
+        if !SERVICES.contains(&name.as_str()) {
+            return;
+        }
+        let what = if on { "Switching on" } else { "Switching off" };
+        self.run(vec!["service".into(), name.clone(), if on { "on" } else { "off" }.into()], format!("{what} {name}"));
+    }
+
+    pub fn upgrade(self: Pin<&mut Self>) {
+        self.run(vec!["upgrade".into()], "Updating the system".into());
+    }
+
+    pub fn autoremove(self: Pin<&mut Self>) {
+        self.run(vec!["autoremove".into()], "Removing software nothing needs".into());
+    }
+
+    pub fn clean(self: Pin<&mut Self>) {
+        self.run(vec!["clean".into()], "Emptying the package cache".into());
+    }
+
+    pub fn set_show_at_start(mut self: Pin<&mut Self>, on: bool) -> bool {
+        let Some(path) = autostart_file() else { return false };
+        let done = if on {
+            path.parent().map(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or(false)
+                && std::fs::write(
+                    &path,
+                    "[Desktop Entry]\nType=Application\nName=LunaBSD Hello\nExec=lunabsd-hello\nIcon=lunabsd-hello\nX-GNOME-Autostart-enabled=true\n",
+                )
+                .is_ok()
+        } else {
+            !path.exists() || std::fs::remove_file(&path).is_ok()
+        };
+        self.as_mut().set_autostart(path.exists());
+        done
+    }
+
+    /// The helper with ARGS, through pkexec, on a thread of its own.
+    fn run(mut self: Pin<&mut Self>, args: Vec<String>, title: String) {
+        if *self.busy() {
+            return;
+        }
+        self.as_mut().set_busy(true);
+        self.as_mut().set_progress(-1.0);
+        self.as_mut().set_status(QString::from(format!("{title}: waiting for the password").as_str()));
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let child = Command::new(PKEXEC)
+                .arg(HELPER)
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn();
+            let mut child = match child {
+                Ok(c) => c,
+                Err(e) => {
+                    let msg = format!("pkexec could not be started: {e}");
+                    let _ = qt.queue(move |mut h| {
+                        h.as_mut().set_busy(false);
+                        h.as_mut().set_status(QString::from(""));
+                        h.as_mut().action_finished(1, QString::from(msg.as_str()));
+                    });
+                    return;
+                }
+            };
+            // stderr on a thread of its own: a full pipe must not stop the helper
+            let mut err = child.stderr.take();
+            let errs = std::thread::spawn(move || {
+                let mut s = String::new();
+                if let Some(e) = err.as_mut() {
+                    let _ = e.read_to_string(&mut s);
+                }
+                s
+            });
+            let mut done: Option<i32> = None;
+            if let Some(out) = child.stdout.take() {
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    if let Some(code) = line.strip_prefix("done ") {
+                        done = code.trim().parse().ok();
+                    } else if let Some(json) = line.strip_prefix("event ") {
+                        if let Ok(ev) = serde_json::from_str::<serde_json::Value>(json) {
+                            let (text, frac) = describe(&ev);
+                            if text.is_some() || frac.is_some() {
+                                let title = title.clone();
+                                let _ = qt.queue(move |mut h| {
+                                    if let Some(t) = text {
+                                        h.as_mut().set_status(QString::from(format!("{title}: {t}").as_str()));
+                                    }
+                                    if let Some(f) = frac {
+                                        h.as_mut().set_progress(f);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
+            let stderr = errs.join().unwrap_or_default();
+            let tail = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
+            // pkexec's code when it refused; else what the helper said
+            let code = if status == 126 || status == 127 { status } else { done.unwrap_or(status) };
+            let msg = explain(code, &tail);
+            let _ = qt.queue(move |mut h| {
+                h.as_mut().set_busy(false);
+                h.as_mut().set_progress(-1.0);
+                h.as_mut().set_status(QString::from(""));
+                h.as_mut().action_finished(code, QString::from(msg.as_str()));
+            });
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events() {
+        let ev: serde_json::Value = serde_json::from_str(
+            r#"{ "type": "INFO_FETCH_BEGIN", "data": { "url": "https://pkg.FreeBSD.org/FreeBSD:15:amd64/latest/All/Hashed/figlet-2.2.5_1~2a1b.pkg" } }"#,
+        )
+        .unwrap();
+        assert_eq!(describe(&ev).0.as_deref(), Some("Downloading figlet-2.2.5_1"));
+        let ev: serde_json::Value =
+            serde_json::from_str(r#"{ "type": "INFO_PROGRESS_TICK", "data": { "current": 5, "total": 20 } }"#).unwrap();
+        assert_eq!(describe(&ev).1, Some(0.25));
+        let ev: serde_json::Value =
+            serde_json::from_str(r#"{ "type": "INFO_INSTALL_BEGIN", "data": { "pkgname": "figlet", "pkgversion": "2.2.5_1" } }"#)
+                .unwrap();
+        assert_eq!(describe(&ev).0.as_deref(), Some("Installing figlet"));
+        assert_eq!(describe(&serde_json::json!({"type": "INFO_UNKNOWN"})), (None, None));
+    }
+
+    #[test]
+    fn codes() {
+        assert!(explain(126, "").starts_with("Cancelled"));
+        assert!(explain(127, "").starts_with("Not allowed"));
+        assert_eq!(explain(2, "lunabsd-helper: no"), "It did not work (error 2): lunabsd-helper: no");
+    }
+}
