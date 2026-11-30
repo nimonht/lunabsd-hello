@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LunaBSD Hello
+GenericName=Welcome
+Comment=Get started with LunaBSD: updates, software, settings
+Exec=lunabsd-hello
+Icon=lunabsd-hello
+Terminal=false
+Categories=System;
+Keywords=hello;update;upgrade;settings;services;

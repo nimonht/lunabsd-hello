@@ -24,7 +24,7 @@ ColumnLayout {
             spacing: 6
             MenuRow {
                 kind: "action"
-                enabled: hello.helperAvailable() && !hello.busy
+                enabled: hello.upgradeAvailable() && !hello.busy
                 title: "Update the system"
                 text: "Download and install the newest versions of everything installed. Asks for your password."
                 onClicked: hello.upgrade()
@@ -41,13 +41,16 @@ ColumnLayout {
         }
     }
     Label {
-        visible: !hello.helperAvailable()
+        visible: !hello.upgradeAvailable()
         Layout.fillWidth: true
         Layout.topMargin: 18
         wrapMode: Text.Wrap
         color: app.cOchre
-        text: "Updating from here needs " + hello.distroName + "'s helper. In a terminal: "
-              + "doas pkg install lunabsd-helper (or update with: sysup)."
+        text: !hello.helperAvailable()
+              ? "Updating from here needs " + hello.distroName + "'s helper. In a terminal: "
+                + "doas pkg install lunabsd-helper (or update with: sysup)."
+              : "Updating from here needs sysup, which " + hello.distroName + " sets up on systems "
+                + "installed on ZFS. In a terminal: doas freebsd-update fetch install, then doas pkg upgrade."
     }
     Item { Layout.fillHeight: true }
 }

@@ -17,8 +17,14 @@ needs, empty the download cache), in the installer's look. Every action is
 `files/helper/`), on a thread, with pkg's progress events as the progress
 bar. CI builds it on FreeBSD 15.1 (both package branches), runs the
 self-test and the unit tests, and saves a picture of every page
-(`--screenshots DIR`, the artifact `hello-pages-*`). Not yet: the package
-(lunabsd-pkg), a run on a real desktop with the password window.
+(`--screenshots DIR`, the artifact `hello-pages-*`).
+
+It opens at login on LunaBSD desktops until "Show at start" is switched off
+(XDG autostart; `--autostart` for Hyprland). The `lunabsd-hello` package
+(with its menu entry and icon from `data/`) comes from
+[lunabsd-pkg](https://github.com/nimonht/lunabsd-pkg), built against each
+package branch's Qt; lunabsd-setup installs it on desktops. Not yet: a run
+on a real desktop with the password window.
 
 **The cxx-qt test build** came first: cxx-qt has not been tested on FreeBSD by
 its authors, so this first checks that it builds there and that QML gets

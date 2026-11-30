@@ -16,3 +16,16 @@ CI's FreeBSD VM, the dev VM, real hardware).
   look the same as the installer's.
 - cxx-qt: a second `extern "RustQt"` block must name the type (`self: &Hello`);
   FreeBSD needs `/usr/local/lib` as a link path (build.rs).
+- Packaged by lunabsd-pkg (its apps.conf, tools/build-app.sh): it needs
+  `Cargo.lock` (built with `--locked`), `data/lunabsd-hello.desktop` and
+  `data/lunabsd-hello.svg`, and `--self-test` passing off screen; its
+  tests/app-test.sh installs the package on a fresh FreeBSD VM and runs real
+  actions through pkexec (`--self-test --try-action ...`).
+- "Show at start" follows XDG autostart: lunabsd-setup's finish stage writes
+  the system's entry (/usr/local/etc/xdg/autostart), Hello writes the user's
+  (`Hidden=true` for off), which wins. `--autostart` quits at once when it is
+  off (Hyprland runs it from hypr-user.lua: no XDG autostart there).
+- Quick local loop (Linux, Qt 6 from the distribution): cargo build, then
+  `QT_FORCE_STDERR_LOGGING=1 QT_QPA_PLATFORM=offscreen ... --self-test`
+  (without it, Qt on a systemd system sends QML's output to the journal).
+  FreeBSD's Qt is older: CI decides.

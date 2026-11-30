@@ -26,6 +26,7 @@ pub mod qobject {
         #[qproperty(f64, progress)]
         #[qproperty(bool, autostart)]
         #[qproperty(QString, shots)]
+        #[qproperty(QString, try_action, cxx_name = "tryAction")]
         type Hello = super::HelloRust;
     }
 
@@ -38,6 +39,11 @@ pub mod qobject {
         /// The helper is installed (it comes with the lunabsd-helper package).
         #[qinvokable]
         fn helper_available(self: &Hello) -> bool;
+
+        /// Updating works: the helper, and sysup (lunabsd-setup's zfs stage
+        /// installs it; the helper's upgrade runs it).
+        #[qinvokable]
+        fn upgrade_available(self: &Hello) -> bool;
 
         /// The package installer is installed.
         #[qinvokable]
@@ -81,6 +87,11 @@ const TREE: &str = "/usr/local/share/freebsd-setup";
 const HELPER: &str = "/usr/local/libexec/lunabsd-helper";
 const PKEXEC: &str = "/usr/local/bin/pkexec";
 const PACKAGE_INSTALLER: &str = "/usr/local/bin/lunabsd-packageinstaller";
+const SYSUP: &str = "/usr/local/sbin/sysup";
+/// Hello's autostart entry: the system's (lunabsd-setup's finish stage writes
+/// it into /usr/local/etc/xdg/autostart), and the user's in ~/.config/autostart,
+/// which wins (XDG autostart: Hidden=true there switches it off).
+const AUTOSTART_NAME: &str = "lunabsd-hello.desktop";
 /// The services the helper may switch (its SERVICES).
 const SERVICES: [&str; 5] = ["pf", "sshd", "cupsd", "avahi_daemon", "ntpd"];
 
@@ -97,6 +108,7 @@ pub struct HelloRust {
     progress: f64,
     autostart: bool,
     shots: QString,
+    try_action: QString,
 }
 
 /// KEY="value" lines of distro.conf (plain sh, read as text: never run).
@@ -121,12 +133,63 @@ fn distro_conf() -> HashMap<String, String> {
     m
 }
 
+/// The user's autostart entry for Hello (~/.config/autostart/...).
 fn autostart_file() -> Option<PathBuf> {
     let base = match std::env::var_os("XDG_CONFIG_HOME") {
         Some(d) if !d.is_empty() => PathBuf::from(d),
         _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
     };
-    Some(base.join("autostart").join("lunabsd-hello.desktop"))
+    Some(base.join("autostart").join(AUTOSTART_NAME))
+}
+
+/// The system's autostart entry for Hello: the first in $XDG_CONFIG_DIRS
+/// (FreeBSD's /usr/local/etc/xdg too, which sessions do not always name).
+fn system_autostart_file() -> Option<PathBuf> {
+    let dirs = std::env::var("XDG_CONFIG_DIRS").unwrap_or_default();
+    let found = dirs
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .chain(["/usr/local/etc/xdg", "/etc/xdg"])
+        .map(|d| PathBuf::from(d).join("autostart").join(AUTOSTART_NAME))
+        .find(|p| p.exists());
+    found
+}
+
+/// An autostart entry switched off (XDG: Hidden=true; GNOME's own key too).
+fn entry_off(text: &str) -> bool {
+    text.lines().map(|l| l.trim().replace(' ', "")).any(|l| {
+        l.eq_ignore_ascii_case("Hidden=true") || l.eq_ignore_ascii_case("X-GNOME-Autostart-enabled=false")
+    })
+}
+
+/// Hello starts at login: the user's entry decides when there is one,
+/// else the system's (XDG autostart's rule).
+fn autostart_state(user: Option<&str>, system: Option<&str>) -> bool {
+    match (user, system) {
+        (Some(u), _) => !entry_off(u),
+        (None, Some(s)) => !entry_off(s),
+        (None, None) => false,
+    }
+}
+
+/// Whether Hello starts at login for this user (also `lunabsd-hello
+/// --autostart`, which quits at once when it does not: Hyprland runs no XDG
+/// autostart, so its configuration starts Hello that way).
+pub fn autostart_enabled() -> bool {
+    let read = |p: Option<PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok());
+    let user = read(autostart_file().filter(|p| p.exists()));
+    let system = read(system_autostart_file());
+    autostart_state(user.as_deref(), system.as_deref())
+}
+
+/// The user's entry, switched on or off (it overrides the system's).
+fn autostart_entry(on: bool) -> String {
+    format!(
+        "[Desktop Entry]\nType=Application\nName=LunaBSD Hello\nExec=lunabsd-hello --autostart\nIcon=lunabsd-hello\n\
+         NoDisplay=true\nHidden={on}\nX-GNOME-Autostart-enabled={}\n",
+        if on { "true" } else { "false" },
+        on = if on { "false" } else { "true" },
+    )
 }
 
 fn arg_after(flag: &str) -> Option<String> {
@@ -156,8 +219,11 @@ impl Default for HelloRust {
             busy: false,
             status: QString::from(""),
             progress: -1.0,
-            autostart: autostart_file().map(|p| p.exists()).unwrap_or(false),
+            autostart: autostart_enabled(),
             shots: QString::from(arg_after("--screenshots").unwrap_or_default().as_str()),
+            // --self-test --try-action clean|autoremove|service:NAME:on|off (CI: one
+            // real action through pkexec and the helper)
+            try_action: QString::from(arg_after("--try-action").unwrap_or_default().as_str()),
         }
     }
 }
@@ -191,6 +257,11 @@ fn describe(event: &serde_json::Value) -> (Option<String>, Option<f64>) {
 fn explain(code: i32, stderr_tail: &str) -> String {
     match code {
         0 => "Done.".into(),
+        // pkexec: "Error executing command as another user: No authentication agent found."
+        127 if stderr_tail.contains("No authentication agent") => "No password window could be opened: \
+            this session runs no polkit agent (KDE Plasma and LunaBSD's Hyprland start one). \
+            In a terminal, doas does the same."
+            .into(),
         126 => "Cancelled: the password was not given.".into(),
         127 => "Not allowed: this needs an administrator's password (an account in the wheel group).".into(),
         _ if stderr_tail.is_empty() => format!("It did not work (error {code})."),
@@ -215,6 +286,10 @@ impl qobject::Hello {
 
     pub fn helper_available(&self) -> bool {
         std::path::Path::new(HELPER).exists() && std::path::Path::new(PKEXEC).exists()
+    }
+
+    pub fn upgrade_available(&self) -> bool {
+        self.helper_available() && std::path::Path::new(SYSUP).exists()
     }
 
     pub fn package_installer_available(&self) -> bool {
@@ -246,19 +321,13 @@ impl qobject::Hello {
         self.run(vec!["clean".into()], "Emptying the package cache".into());
     }
 
+    /// Writes the user's autostart entry, on or off: it overrides the
+    /// system's (so "off" stays off when lunabsd-setup wrote one).
     pub fn set_show_at_start(mut self: Pin<&mut Self>, on: bool) -> bool {
         let Some(path) = autostart_file() else { return false };
-        let done = if on {
-            path.parent().map(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or(false)
-                && std::fs::write(
-                    &path,
-                    "[Desktop Entry]\nType=Application\nName=LunaBSD Hello\nExec=lunabsd-hello\nIcon=lunabsd-hello\nX-GNOME-Autostart-enabled=true\n",
-                )
-                .is_ok()
-        } else {
-            !path.exists() || std::fs::remove_file(&path).is_ok()
-        };
-        self.as_mut().set_autostart(path.exists());
+        let done = path.parent().map(|d| std::fs::create_dir_all(d).is_ok()).unwrap_or(false)
+            && std::fs::write(&path, autostart_entry(on)).is_ok();
+        self.as_mut().set_autostart(autostart_enabled());
         done
     }
 
@@ -361,9 +430,25 @@ mod tests {
     }
 
     #[test]
+    fn autostart() {
+        let sys = "[Desktop Entry]\nExec=lunabsd-hello --autostart\n";
+        assert!(!autostart_state(None, None));
+        assert!(autostart_state(None, Some(sys)));
+        assert!(!autostart_state(None, Some("[Desktop Entry]\nHidden=true\n")));
+        // the user's entry wins, either way
+        assert!(!autostart_state(Some(&autostart_entry(false)), Some(sys)));
+        assert!(autostart_state(Some(&autostart_entry(true)), None));
+        assert!(!autostart_state(Some("[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n"), Some(sys)));
+        assert!(autostart_entry(true).contains("Hidden=false"));
+        assert!(autostart_entry(false).contains("Hidden=true"));
+    }
+
+    #[test]
     fn codes() {
         assert!(explain(126, "").starts_with("Cancelled"));
         assert!(explain(127, "").starts_with("Not allowed"));
+        assert!(explain(127, "Error executing command as another user: No authentication agent found.")
+            .starts_with("No password window"));
         assert_eq!(explain(2, "lunabsd-helper: no"), "It did not work (error 2): lunabsd-helper: no");
     }
 }

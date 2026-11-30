@@ -12,6 +12,17 @@ permissions:
   contents: read
 
 jobs:
+  data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: The menu entry is valid
+        run: |
+          sudo apt-get install -y -qq desktop-file-utils > /dev/null
+          desktop-file-validate data/lunabsd-hello.desktop
+      - name: The icon is an SVG
+        run: head -c 300 data/lunabsd-hello.svg | grep -q '<svg'
+
   freebsd:
     strategy:
       fail-fast: false
@@ -46,7 +57,7 @@ jobs:
             export QMAKE
             ls -l /usr/local/lib/libGLX.so /usr/local/lib/libOpenGL.so || true
             grep -h 'QMAKE_PRL_LIBS' "$($QMAKE -query QT_INSTALL_LIBS)/libQt6Gui.prl" || true
-            cargo build --release
+            cargo build --release --locked
             ls -l target/release/lunabsd-hello
             rc=0
             QT_QPA_PLATFORM=offscreen timeout 120 target/release/lunabsd-hello --self-test > selftest.log 2>&1 || rc=$?
@@ -55,7 +66,7 @@ jobs:
             [ "$rc" -eq 0 ]
             grep -q 'SELF-TEST OK' selftest.log
             if grep -E 'TypeError|ReferenceError|is not a function|undefined|qml: FAIL|failed to load|module .* is not installed' selftest.log; then exit 1; fi
-            cargo test --release
+            cargo test --release --locked
             # every page, off screen: pictures to look at, and no QML problem on the way
             mkdir -p shots/$BRANCH
             rc=0
