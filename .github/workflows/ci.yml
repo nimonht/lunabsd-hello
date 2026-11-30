@@ -61,7 +61,7 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/release/lunabsd-hello --screenshots shots/$BRANCH > shots.log 2>&1 || rc=$?
             cat shots.log
             echo "screenshots: exit $rc, $(ls shots/$BRANCH | wc -l | tr -d ' ') pictures"
-            [ "$rc" -eq 0 ] && [ "$(ls shots/$BRANCH | wc -l | tr -d ' ')" -eq 4 ]
+            if [ "$rc" -ne 0 ] || [ "$(ls shots/$BRANCH | wc -l | tr -d ' ')" -ne 4 ]; then exit 1; fi
             if grep -E 'TypeError|ReferenceError|is not a function|Unable to assign|failed to load|module .* is not installed|Cannot|not defined' shots.log; then exit 1; fi
 
       - name: The pages, as pictures

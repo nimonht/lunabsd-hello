@@ -47,6 +47,7 @@ ApplicationWindow {
     }
 
     RowLayout {
+        id: frame
         anchors.fill: parent
         spacing: 0
 
@@ -185,7 +186,8 @@ ApplicationWindow {
     Timer {
         id: shotTimer
         interval: 900
-        onTriggered: app.contentItem.grabToImage(function (shot) {
+        // (the window's own content item has no QML engine: grab the layout)
+        onTriggered: frame.grabToImage(function (shot) {
             shot.saveToFile(hello.shots + "/" + (app.page + 1) + "-"
                             + app.pages[app.page].toLowerCase().replace(" ", "-") + ".png")
             if (app.page + 1 < app.pages.length)
