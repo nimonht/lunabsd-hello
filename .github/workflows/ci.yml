@@ -37,6 +37,7 @@ jobs:
             env ASSUME_ALWAYS_YES=yes pkg bootstrap -f > /dev/null
             pkg update -f
             pkg install -y rust qt6-base qt6-declarative pkgconf
+            pkg install -y plex-ttf dejavu || pkg install -y dejavu
           run: |
             set -eu
             pkg query '%n %v' rust qt6-base qt6-declarative

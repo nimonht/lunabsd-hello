@@ -46,8 +46,13 @@ ApplicationWindow {
         }
     }
 
-    RowLayout {
+    // the parchment as an item of its own: the window's colour is not part of a grab
+    Rectangle {
         id: frame
+        anchors.fill: parent
+        color: app.cBg
+
+    RowLayout {
         anchors.fill: parent
         spacing: 0
 
@@ -178,6 +183,8 @@ ApplicationWindow {
         }
     }
 
+    }
+
     // --screenshots DIR (CI): every page, saved as DIR/N-name.png, then quit
     function shoot(i) {
         app.page = i
@@ -186,7 +193,7 @@ ApplicationWindow {
     Timer {
         id: shotTimer
         interval: 900
-        // (the window's own content item has no QML engine: grab the layout)
+        // (the window's own content item has no QML engine: grab the frame)
         onTriggered: frame.grabToImage(function (shot) {
             shot.saveToFile(hello.shots + "/" + (app.page + 1) + "-"
                             + app.pages[app.page].toLowerCase().replace(" ", "-") + ".png")
