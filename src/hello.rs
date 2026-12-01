@@ -269,6 +269,56 @@ fn explain(code: i32, stderr_tail: &str) -> String {
     }
 }
 
+/// Reads what the helper prints: "event {json}" lines (passed to ON_EVENT)
+/// up to its last line, "done CODE"; returns that code and the last line of
+/// its error output. Reading stops at "done", and the error output is waited
+/// for only briefly: a daemon the helper started (a service switched on)
+/// keeps both pipes open for as long as it runs.
+fn read_helper<O, E, F>(out: Option<O>, err: Option<E>, mut on_event: F) -> (Option<i32>, String)
+where
+    O: Read,
+    E: Read + Send + 'static,
+    F: FnMut(&serde_json::Value),
+{
+    use std::sync::{mpsc, Arc, Mutex};
+    // the last non-empty error line so far, kept while the pipe stays open
+    let last = Arc::new(Mutex::new(String::new()));
+    let (tx, rx) = mpsc::channel::<()>();
+    if let Some(e) = err {
+        let last = Arc::clone(&last);
+        std::thread::spawn(move || {
+            for line in BufReader::new(e).lines().map_while(Result::ok) {
+                if !line.trim().is_empty() {
+                    if let Ok(mut l) = last.lock() {
+                        *l = line.trim().to_string();
+                    }
+                }
+            }
+            let _ = tx.send(());
+        });
+    } else {
+        let _ = tx.send(());
+    }
+    let mut done: Option<i32> = None;
+    if let Some(out) = out {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            if let Some(code) = line.strip_prefix("done ") {
+                done = code.trim().parse().ok();
+                break;
+            } else if let Some(json) = line.strip_prefix("event ") {
+                if let Ok(ev) = serde_json::from_str::<serde_json::Value>(json) {
+                    on_event(&ev);
+                }
+            }
+        }
+    }
+    // the helper has finished writing; its error output follows at once, or
+    // a daemon holds the pipe: then what came so far is enough
+    let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+    let tail = last.lock().map(|l| l.clone()).unwrap_or_default();
+    (done, tail)
+}
+
 impl qobject::Hello {
     pub fn service_enabled(&self, name: &QString) -> bool {
         let name = name.to_string();
@@ -340,6 +390,7 @@ impl qobject::Hello {
         self.as_mut().set_progress(-1.0);
         self.as_mut().set_status(QString::from(format!("{title}: waiting for the password").as_str()));
         let qt = self.qt_thread();
+        let self_qt = self.qt_thread();
         std::thread::spawn(move || {
             let child = Command::new(PKEXEC)
                 .arg(HELPER)
@@ -360,41 +411,23 @@ impl qobject::Hello {
                     return;
                 }
             };
-            // stderr on a thread of its own: a full pipe must not stop the helper
-            let mut err = child.stderr.take();
-            let errs = std::thread::spawn(move || {
-                let mut s = String::new();
-                if let Some(e) = err.as_mut() {
-                    let _ = e.read_to_string(&mut s);
-                }
-                s
-            });
-            let mut done: Option<i32> = None;
-            if let Some(out) = child.stdout.take() {
-                for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    if let Some(code) = line.strip_prefix("done ") {
-                        done = code.trim().parse().ok();
-                    } else if let Some(json) = line.strip_prefix("event ") {
-                        if let Ok(ev) = serde_json::from_str::<serde_json::Value>(json) {
-                            let (text, frac) = describe(&ev);
-                            if text.is_some() || frac.is_some() {
-                                let title = title.clone();
-                                let _ = qt.queue(move |mut h| {
-                                    if let Some(t) = text {
-                                        h.as_mut().set_status(QString::from(format!("{title}: {t}").as_str()));
-                                    }
-                                    if let Some(f) = frac {
-                                        h.as_mut().set_progress(f);
-                                    }
-                                });
-                            }
+            let title2 = title.clone();
+            let (done, tail) = read_helper(child.stdout.take(), child.stderr.take(), move |ev| {
+                let (text, frac) = describe(ev);
+                if text.is_some() || frac.is_some() {
+                    let title = title2.clone();
+                    let _ = qt.queue(move |mut h| {
+                        if let Some(t) = text {
+                            h.as_mut().set_status(QString::from(format!("{title}: {t}").as_str()));
                         }
-                    }
+                        if let Some(f) = frac {
+                            h.as_mut().set_progress(f);
+                        }
+                    });
                 }
-            }
+            });
+            let qt = self_qt;
             let status = child.wait().ok().and_then(|s| s.code()).unwrap_or(1);
-            let stderr = errs.join().unwrap_or_default();
-            let tail = stderr.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
             // pkexec's code when it refused; else what the helper said
             let code = if status == 126 || status == 127 { status } else { done.unwrap_or(status) };
             let msg = explain(code, &tail);
@@ -441,6 +474,29 @@ mod tests {
         assert!(!autostart_state(Some("[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n"), Some(sys)));
         assert!(autostart_entry(true).contains("Hidden=false"));
         assert!(autostart_entry(false).contains("Hidden=true"));
+    }
+
+    #[test]
+    fn helper_output_with_a_daemon_left_running() {
+        // the helper's last line, then a "daemon" that keeps both pipes open for 20 s
+        let mut child = Command::new("sh")
+            .args([
+                "-c",
+                r#"echo 'event {"type":"INFO_PROGRESS_TICK","data":{"current":1,"total":2}}'; echo oops >&2; echo 'done 3'; sleep 20 &"#,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let t0 = std::time::Instant::now();
+        let mut events = 0;
+        let (done, tail) = read_helper(child.stdout.take(), child.stderr.take(), |_| events += 1);
+        let _ = child.wait();
+        assert!(t0.elapsed().as_secs() < 8, "waited for the daemon: {:?}", t0.elapsed());
+        assert_eq!(done, Some(3));
+        assert_eq!(events, 1);
+        assert_eq!(tail, "oops");
     }
 
     #[test]
